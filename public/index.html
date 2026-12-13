@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Accountancy Exam Practice</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b0b12;color:#f2f2f7;min-height:100vh;line-height:1.5}
+.wrap{max-width:720px;margin:0 auto;padding:16px 16px 90px}
+h1{font-size:26px;margin:18px 0 6px}
+h2{font-size:20px;margin:6px 0 10px}
+.sub{color:#9a9ab0;font-size:14px;margin-bottom:16px}
+.card{background:#16161f;border:1px solid #26263a;border-radius:16px;padding:16px;margin-bottom:14px}
+.btn{display:block;width:100%;padding:14px;border:0;border-radius:12px;background:#e11d48;color:#fff;font-size:16px;font-weight:600;margin-top:10px;cursor:pointer}
+.btn.alt{background:#26263a}
+.btn.green{background:#16a34a}
+.btn:disabled{opacity:.45}
+input[type=text],textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #33334a;background:#0f0f17;color:#fff;font-size:16px;font-family:inherit}
+textarea{min-height:110px;resize:vertical}
+.opt{display:block;width:100%;text-align:left;padding:13px;margin-top:9px;border-radius:12px;border:1px solid #33334a;background:#0f0f17;color:#f2f2f7;font-size:15px;cursor:pointer}
+.opt.sel{border-color:#e11d48;background:#2a1220}
+.opt.right{border-color:#16a34a;background:#0f2a1a}
+.opt.wrong{border-color:#ef4444;background:#2d1414}
+.bar{height:8px;background:#26263a;border-radius:6px;overflow:hidden;margin:6px 0 14px}
+.bar>i{display:block;height:100%;background:#e11d48;width:0;transition:width .3s}
+.tag{display:inline-block;font-size:12px;padding:3px 9px;border-radius:20px;background:#26263a;color:#c9c9dd;margin-bottom:8px}
+.model{background:#0f2a1a;border:1px solid #1d5a38;border-radius:12px;padding:12px;margin-top:12px;font-size:14px;white-space:pre-wrap}
+.score{font-size:48px;font-weight:800;color:#e11d48;text-align:center;margin:10px 0}
+.small{font-size:13px;color:#9a9ab0}
+img.prev{max-width:100%;border-radius:10px;margin-top:10px;border:1px solid #33334a}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:8px 6px;border-bottom:1px solid #26263a;text-align:left}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#26263a;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const app=$('#app');
+let Q=null,D=null;
+const S={name:'',id:'',step:0,flow:[],ans:{},started:null};
+const API='/api';
+
+function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+
+async function load(){
+  Q=await (await fetch('questions.json')).json();
+  D=await (await fetch('drawing.json')).json();
+  home();
+}
+
+function home(){
+  app.innerHTML=`
+  <h1>Accountancy Exam</h1>
+  <div class="sub">First Year HSS practice. One-score first, then 2, 3, 4 score, then drawing questions with photo upload.</div>
+  <div class="card">
+    <div class="small" style="margin-bottom:6px">Your name</div>
+    <input type="text" id="nm" placeholder="Enter name" value="${esc(S.name)}">
+    <div class="small" style="margin-top:12px">How many questions in each section?</div>
+    <table>
+      <tr><td>1 score (MCQ, auto marked)</td><td><input type="text" id="n1" value="10" style="width:60px"></td></tr>
+      <tr><td>2 score (written)</td><td><input type="text" id="n2" value="5" style="width:60px"></td></tr>
+      <tr><td>3 score (written)</td><td><input type="text" id="n3" value="4" style="width:60px"></td></tr>
+      <tr><td>4 score (written)</td><td><input type="text" id="n4" value="4" style="width:60px"></td></tr>
+      <tr><td>Drawing (photo upload)</td><td><input type="text" id="n5" value="3" style="width:60px"></td></tr>
+    </table>
+    <button class="btn" id="go">Start exam</button>
+  </div>
+  <button class="btn alt" id="hist">See saved results</button>`;
+  $('#go').onclick=start;
+  $('#hist').onclick=history;
+}
+
+function start(){
+  const nm=$('#nm').value.trim();
+  if(!nm){toast('Enter your name');return}
+  S.name=nm;
+  const n=i=>Math.max(0,parseInt($('#n'+i).value)||0);
+  S.id='A'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  S.started=new Date().toISOString();S.ans={};S.step=0;
+  const pick=(arr,k)=>shuffle(arr).slice(0,k);
+  S.flow=[
+    ...pick(Q.mcq,n(1)).map(x=>({...x,type:'mcq',marks:1,section:'1 score'})),
+    ...pick(Q.two,n(2)).map(x=>({...x,type:'text',marks:2,section:'2 score'})),
+    ...pick(Q.three,n(3)).map(x=>({...x,type:'text',marks:3,section:'3 score'})),
+    ...pick(Q.four,n(4)).map(x=>({...x,type:'text',marks:4,section:'4 score'})),
+    ...pick(D,n(5)).map(x=>({...x,type:'photo',section:'Drawing'}))
+  ];
+  if(!S.flow.length){toast('Pick at least one question');return}
+  fetch(API+'/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:S.id,name:S.name,started:S.started})}).catch(()=>{});
+  show();
+}
+
+function show(){
+  const q=S.flow[S.step];
+  const pct=Math.round(S.step/S.flow.length*100);
+  let body='';
+  if(q.type==='mcq') body=mcqView(q);
+  else if(q.type==='text') body=textView(q);
+  else body=photoView(q);
+  app.innerHTML=`
+   <div class="small">Question ${S.step+1} of ${S.flow.length}</div>
+   <div class="bar"><i style="width:${pct}%"></i></div>
+   <div class="card"><span class="tag">${q.section} - ${q.marks} mark${q.marks>1?'s':''}</span>
+   ${q.title?`<h2>${esc(q.title)}</h2>`:''}
+   <div style="font-size:16px">${esc(q.q)}</div>${body}</div>`;
+  bind(q);
+}
+
+function mcqView(q){
+  const a=S.ans[q.id]||{};
+  return q.o.map((t,i)=>{
+    let c='opt';
+    if(a.locked){ if(i===q.a)c+=' right'; else if(i===a.pick)c+=' wrong'; }
+    else if(a.pick===i)c+=' sel';
+    return `<button class="${c}" data-i="${i}">${String.fromCharCode(97+i)}) ${esc(t)}</button>`;
+  }).join('')+(a.locked?`<div class="model">${esc(q.e||'')}</div>`:'')+nav(q,!!a.locked);
+}
+function textView(q){
+  const a=S.ans[q.id]||{};
+  return `<textarea id="ta" placeholder="Type your answer here...">${esc(a.text||'')}</textarea>`+
+   (a.locked?`<div class="model"><b>Model answer</b>\n${esc(q.a)}</div>
+     <div class="small" style="margin-top:10px">Give yourself marks (0 to ${q.marks})</div>
+     <input type="text" id="mk" value="${a.self??''}" placeholder="0-${q.marks}">`:'')+nav(q,!!a.locked);
+}
+function photoView(q){
+  const a=S.ans[q.id]||{};
+  return `<div class="small" style="margin-top:12px">Write your answer on paper, then upload a photo of it.</div>
+   <input type="file" id="ph" accept="image/*" capture="environment" style="margin-top:8px;color:#fff">
+   ${a.img?`<img class="prev" src="${a.img}">`:''}
+   ${a.locked?`<div class="model"><b>Model answer (for checking)</b>\n${esc(q.a)}</div>
+     <div class="small" style="margin-top:10px">Give yourself marks (0 to ${q.marks})</div>
+     <input type="text" id="mk" value="${a.self??''}" placeholder="0-${q.marks}">`:''}`+nav(q,!!a.locked);
+}
+function nav(q,locked){
+  const last=S.step===S.flow.length-1;
+  if(q.type==='mcq') return locked?`<button class="btn" id="next">${last?'Finish':'Next'}</button>`:'';
+  if(!locked) return `<button class="btn alt" id="reveal">Submit and see model answer</button>`;
+  return `<button class="btn" id="next">${last?'Finish':'Next'}</button>`;
+}
+
+function bind(q){
+  const a=S.ans[q.id]=S.ans[q.id]||{};
+  if(q.type==='mcq'){
+    document.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
+      if(a.locked)return;
+      a.pick=+b.dataset.i;a.locked=true;
+      a.auto=(a.pick===q.a)?1:0;
+      save(q,a);show();
+    });
+  }
+  const nx=$('#next'); if(nx) nx.onclick=()=>{
+    if(q.type!=='mcq'){
+      const mk=$('#mk'); let v=parseFloat(mk&&mk.value);
+      if(isNaN(v))v=0; a.self=Math.max(0,Math.min(q.marks,Math.round(v)));
+      save(q,a);
+    }
+    if(S.step<S.flow.length-1){S.step++;show();window.scrollTo(0,0)} else finish();
+  };
+  const rv=$('#reveal'); if(rv) rv.onclick=()=>{
+    if(q.type==='text'){a.text=$('#ta').value}
+    if(q.type==='photo'&&!a.img){toast('Upload a photo of your answer first');return}
+    a.locked=true;a.self=a.self??0;show();
+  };
+  const ph=$('#ph'); if(ph) ph.onchange=async e=>{
+    const f=e.target.files[0]; if(!f)return;
+    toast('Processing photo...');
+    a.img=await compress(f);show();
+  };
+}
+
+function compress(file){
+  return new Promise(res=>{
+    const r=new FileReader();
+    r.onload=()=>{
+      const im=new Image();
+      im.onload=()=>{
+        const max=1100;let w=im.width,h=im.height;
+        if(w>h&&w>max){h=h*max/w;w=max}else if(h>=w&&h>max){w=w*max/h;h=max}
+        const c=document.createElement('canvas');c.width=w;c.height=h;
+        c.getContext('2d').drawImage(im,0,0,w,h);
+        res(c.toDataURL('image/jpeg',.6));
+      };
+      im.src=r.result;
+    };
+    r.readAsDataURL(file);
+  });
+}
+
+async function save(q,a){
+  const body={attempt_id:S.id,question_id:q.id,section:q.section,
+    answer_text:q.type==='text'?(a.text||''):(q.type==='mcq'?String(q.o[a.pick]||''):''),
+    image_data:q.type==='photo'?(a.img||''):'',
+    auto_marks:q.type==='mcq'?(a.auto||0):0,
+    manual_marks:q.type==='mcq'?null:(a.self??0),max_marks:q.marks};
+  try{await fetch(API+'/answer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
+  catch(e){toast('Saved on screen only (offline)')}
+}
+
+async function finish(){
+  let got=0,max=0,auto=0,autoMax=0;
+  S.flow.forEach(q=>{
+    const a=S.ans[q.id]||{};max+=q.marks;
+    if(q.type==='mcq'){autoMax+=1;auto+=a.auto||0;got+=a.auto||0}
+    else got+=a.self||0;
+  });
+  try{await fetch(API+'/finish',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id:S.id,finished:new Date().toISOString(),auto_score:auto,auto_total:autoMax,total_score:got,max_score:max,manual_score:got-auto})})}catch(e){}
+  const pct=max?Math.round(got/max*100):0;
+  app.innerHTML=`
+   <h1>Result</h1><div class="sub">${esc(S.name)}</div>
+   <div class="card"><div class="score">${got} / ${max}</div>
+   <div style="text-align:center" class="small">${pct}%</div>
+   <table style="margin-top:12px">
+    <tr><td>MCQ (auto marked)</td><td>${auto} / ${autoMax}</td></tr>
+    <tr><td>Written + drawing (self marked)</td><td>${got-auto} / ${max-autoMax}</td></tr>
+   </table></div>
+   <button class="btn green" id="sh">Share my mark</button>
+   <button class="btn alt" id="again">Try again</button>
+   <button class="btn alt" id="hist">See saved results</button>`;
+  $('#again').onclick=home;$('#hist').onclick=history;
+  $('#sh').onclick=async()=>{
+    const t=`${S.name} scored ${got}/${max} (${pct}%) in Accountancy practice exam.`;
+    if(navigator.share){try{await navigator.share({title:'My exam mark',text:t})}catch(e){}}
+    else{try{await navigator.clipboard.writeText(t);toast('Copied to share')}catch(e){toast(t)}}
+  };
+}
+
+async function history(){
+  const key=localStorage.getItem('adminkey')||prompt('Admin key to view results:');
+  if(!key){home();return}
+  const r=await fetch(API+'/results',{headers:{'x-admin-key':key}});
+  if(r.status===401){localStorage.removeItem('adminkey');toast('Wrong key');home();return}
+  localStorage.setItem('adminkey',key);
+  const list=await r.json();
+  app.innerHTML=`<h1>Saved results</h1><div class="sub">Tap an attempt to see answers and photos.</div>`+
+   (list.length?list.map(x=>`<div class="card" data-id="${x.id}" style="cursor:pointer">
+     <b>${esc(x.student_name||'')}</b><div class="small">${esc((x.finished_at||x.started_at||'').slice(0,16).replace('T',' '))}</div>
+     <div>${x.total_score??0} / ${x.max_score??0}</div></div>`).join(''):'<div class="card">No results yet.</div>')+
+   `<button class="btn alt" id="bk">Back</button>`;
+  $('#bk').onclick=home;
+  document.querySelectorAll('[data-id]').forEach(e=>e.onclick=()=>detail(e.dataset.id,key));
+}
+
+async function detail(id,key){
+  const r=await fetch(API+'/attempt?id='+encodeURIComponent(id),{headers:{'x-admin-key':key}});
+  const d=await r.json();
+  const rows=(d.answers||[]).map(a=>`<div class="card"><span class="tag">${esc(a.section)}</span>
+    <div class="small">Question ${esc(a.question_id)}</div>
+    ${a.answer_text?`<div style="margin:6px 0;white-space:pre-wrap">${esc(a.answer_text)}</div>`:''}
+    ${a.image_data?`<img class="prev" src="${a.image_data}">`:''}
+    <div>Marks: ${(a.manual_marks??a.auto_marks)??0} / ${a.max_marks}</div></div>`).join('');
+  app.innerHTML=`<h1>${esc(d.attempt?.student_name||'')}</h1>
+   <div class="sub">${d.attempt?.total_score??0} / ${d.attempt?.max_score??0}</div>${rows||'<div class="card">No answers saved.</div>'}
+   <button class="btn alt" id="bk">Back</button>`;
+  $('#bk').onclick=history;
+}
+load();
+</script>
+</body></html>
