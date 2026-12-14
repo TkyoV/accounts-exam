@@ -16,62 +16,78 @@ h2{font-size:20px;margin:6px 0 10px}
 .btn.alt{background:#26263a}
 .btn.green{background:#16a34a}
 .btn:disabled{opacity:.45}
-input[type=text],textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #33334a;background:#0f0f17;color:#fff;font-size:16px;font-family:inherit}
+input[type=text],input[type=number],textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #33334a;background:#0f0f17;color:#fff;font-size:16px;font-family:inherit}
 textarea{min-height:110px;resize:vertical}
 .opt{display:block;width:100%;text-align:left;padding:13px;margin-top:9px;border-radius:12px;border:1px solid #33334a;background:#0f0f17;color:#f2f2f7;font-size:15px;cursor:pointer}
 .opt.sel{border-color:#e11d48;background:#2a1220}
-.opt.right{border-color:#16a34a;background:#0f2a1a}
-.opt.wrong{border-color:#ef4444;background:#2d1414}
 .bar{height:8px;background:#26263a;border-radius:6px;overflow:hidden;margin:6px 0 14px}
 .bar>i{display:block;height:100%;background:#e11d48;width:0;transition:width .3s}
 .tag{display:inline-block;font-size:12px;padding:3px 9px;border-radius:20px;background:#26263a;color:#c9c9dd;margin-bottom:8px}
-.model{background:#0f2a1a;border:1px solid #1d5a38;border-radius:12px;padding:12px;margin-top:12px;font-size:14px;white-space:pre-wrap}
+.timer{float:right;font-size:18px;font-weight:700;color:#f2f2f7;background:#26263a;border-radius:10px;padding:4px 12px}
+.timer.low{background:#e11d48;animation:p 1s infinite}
+@keyframes p{50%{opacity:.55}}
 .score{font-size:48px;font-weight:800;color:#e11d48;text-align:center;margin:10px 0}
 .small{font-size:13px;color:#9a9ab0}
 img.prev{max-width:100%;border-radius:10px;margin-top:10px;border:1px solid #33334a}
 table{width:100%;border-collapse:collapse;font-size:14px}
 td,th{padding:8px 6px;border-bottom:1px solid #26263a;text-align:left}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#26263a;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9}
+.mk{width:80px!important;display:inline-block;padding:8px!important}
 </style>
 </head>
 <body>
 <div class="wrap" id="app"></div>
-
 <script>
 const $=s=>document.querySelector(s);
 const app=$('#app');
 let Q=null,D=null;
-const S={name:'',id:'',step:0,flow:[],ans:{},started:null};
+const S={name:'',id:'',step:0,flow:[],ans:{},started:null,tick:null};
 const API='/api';
+const PLAN={mcq:10,two:8,three:6,four:4};
+const DRAW=[6,6,4,4];
+const TIME={1:60,2:180,3:300,4:420};
+const DTIME={4:900,6:1200};
 
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
 function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function norm(s){return String(s||'').toLowerCase().replace(/rs\.?\s?/g,'').replace(/\u20b9/g,'').replace(/\s+/g,' ')}
+function grade(text,groups,marks){
+  const t=norm(text); if(t.trim().length<3||!groups||!groups.length) return 0;
+  const hit=groups.filter(g=>g.some(w=>t.includes(w))).length;
+  const ratio=hit/groups.length;
+  return Math.min(marks,Math.round(Math.min(1,ratio/0.8)*marks*2)/2);
+}
+function fmt(s){s=Math.max(0,s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 
 async function load(){
   Q=await (await fetch('questions.json')).json();
   D=await (await fetch('drawing.json')).json();
+  try{
+    const K=await (await fetch('keywords.json')).json();
+    ['two','three','four'].forEach(s=>Q[s].forEach(x=>{x.k=(K[s]||{})[x.id]||[]}));
+  }catch(e){}
   home();
 }
 
 function home(){
+  clearInterval(S.tick);
   app.innerHTML=`
   <h1>Accountancy Exam</h1>
-  <div class="sub">First Year HSS practice. One-score first, then 2, 3, 4 score, then drawing questions with photo upload.</div>
+  <div class="sub">Total 80 marks. Every question has a timer. Written answers are auto marked by keywords. Drawing answers are photographed and marked by the admin.</div>
   <div class="card">
     <div class="small" style="margin-bottom:6px">Your name</div>
     <input type="text" id="nm" placeholder="Enter name" value="${esc(S.name)}">
-    <div class="small" style="margin-top:12px">How many questions in each section?</div>
-    <table>
-      <tr><td>1 score (MCQ, auto marked)</td><td><input type="text" id="n1" value="10" style="width:60px"></td></tr>
-      <tr><td>2 score (written)</td><td><input type="text" id="n2" value="5" style="width:60px"></td></tr>
-      <tr><td>3 score (written)</td><td><input type="text" id="n3" value="4" style="width:60px"></td></tr>
-      <tr><td>4 score (written)</td><td><input type="text" id="n4" value="4" style="width:60px"></td></tr>
-      <tr><td>Drawing (photo upload)</td><td><input type="text" id="n5" value="3" style="width:60px"></td></tr>
+    <table style="margin-top:12px">
+      <tr><td>1 score x 10</td><td>1 min each</td></tr>
+      <tr><td>2 score x 8</td><td>3 min each</td></tr>
+      <tr><td>3 score x 6</td><td>5 min each</td></tr>
+      <tr><td>4 score x 4</td><td>7 min each</td></tr>
+      <tr><td>Drawing (photo) 20 marks</td><td>15 or 20 min each</td></tr>
     </table>
     <button class="btn" id="go">Start exam</button>
   </div>
-  <button class="btn alt" id="hist">See saved results</button>`;
+  <button class="btn alt" id="hist">Admin: see saved results</button>`;
   $('#go').onclick=start;
   $('#hist').onclick=history;
 }
@@ -80,98 +96,87 @@ function start(){
   const nm=$('#nm').value.trim();
   if(!nm){toast('Enter your name');return}
   S.name=nm;
-  const n=i=>Math.max(0,parseInt($('#n'+i).value)||0);
   S.id='A'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   S.started=new Date().toISOString();S.ans={};S.step=0;
   const pick=(arr,k)=>shuffle(arr).slice(0,k);
+  const pool=shuffle(D); const drawPick=[];
+  DRAW.forEach(m=>{const i=pool.findIndex(x=>x.marks===m&&!drawPick.includes(x)); if(i>=0)drawPick.push(pool[i]);});
   S.flow=[
-    ...pick(Q.mcq,n(1)).map(x=>({...x,type:'mcq',marks:1,section:'1 score'})),
-    ...pick(Q.two,n(2)).map(x=>({...x,type:'text',marks:2,section:'2 score'})),
-    ...pick(Q.three,n(3)).map(x=>({...x,type:'text',marks:3,section:'3 score'})),
-    ...pick(Q.four,n(4)).map(x=>({...x,type:'text',marks:4,section:'4 score'})),
-    ...pick(D,n(5)).map(x=>({...x,type:'photo',section:'Drawing'}))
+    ...pick(Q.mcq,PLAN.mcq).map(x=>({...x,type:'mcq',marks:1,section:'1 score',time:TIME[1]})),
+    ...pick(Q.two,PLAN.two).map(x=>({...x,type:'text',marks:2,section:'2 score',time:TIME[2]})),
+    ...pick(Q.three,PLAN.three).map(x=>({...x,type:'text',marks:3,section:'3 score',time:TIME[3]})),
+    ...pick(Q.four,PLAN.four).map(x=>({...x,type:'text',marks:4,section:'4 score',time:TIME[4]})),
+    ...drawPick.map(x=>({...x,type:'photo',section:'Drawing',time:DTIME[x.marks]||1200}))
   ];
-  if(!S.flow.length){toast('Pick at least one question');return}
   fetch(API+'/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:S.id,name:S.name,started:S.started})}).catch(()=>{});
   show();
 }
 
 function show(){
+  clearInterval(S.tick);
   const q=S.flow[S.step];
   const pct=Math.round(S.step/S.flow.length*100);
   let body='';
   if(q.type==='mcq') body=mcqView(q);
-  else if(q.type==='text') body=textView(q);
+  else if(q.type==='text') body=`<textarea id="ta" placeholder="Type your answer here..."></textarea><button class="btn" id="sub">Submit answer</button>`;
   else body=photoView(q);
   app.innerHTML=`
-   <div class="small">Question ${S.step+1} of ${S.flow.length}</div>
+   <div class="small">Question ${S.step+1} of ${S.flow.length} <span class="timer" id="tm">${fmt(q.time)}</span></div>
    <div class="bar"><i style="width:${pct}%"></i></div>
    <div class="card"><span class="tag">${q.section} - ${q.marks} mark${q.marks>1?'s':''}</span>
    ${q.title?`<h2>${esc(q.title)}</h2>`:''}
    <div style="font-size:16px">${esc(q.q)}</div>${body}</div>`;
   bind(q);
+  let left=q.time;
+  S.tick=setInterval(()=>{
+    left--; const t=$('#tm'); if(t){t.textContent=fmt(left); if(left<=15)t.classList.add('low');}
+    if(left<=0){clearInterval(S.tick);toast('Time is up');submitCurrent(q,true)}
+  },1000);
 }
 
 function mcqView(q){
-  const a=S.ans[q.id]||{};
-  return q.o.map((t,i)=>{
-    let c='opt';
-    if(a.locked){ if(i===q.a)c+=' right'; else if(i===a.pick)c+=' wrong'; }
-    else if(a.pick===i)c+=' sel';
-    return `<button class="${c}" data-i="${i}">${String.fromCharCode(97+i)}) ${esc(t)}</button>`;
-  }).join('')+(a.locked?`<div class="model">${esc(q.e||'')}</div>`:'')+nav(q,!!a.locked);
-}
-function textView(q){
-  const a=S.ans[q.id]||{};
-  return `<textarea id="ta" placeholder="Type your answer here...">${esc(a.text||'')}</textarea>`+
-   (a.locked?`<div class="model"><b>Model answer</b>\n${esc(q.a)}</div>
-     <div class="small" style="margin-top:10px">Give yourself marks (0 to ${q.marks})</div>
-     <input type="text" id="mk" value="${a.self??''}" placeholder="0-${q.marks}">`:'')+nav(q,!!a.locked);
+  return q.o.map((t,i)=>`<button class="opt" data-i="${i}">${String.fromCharCode(97+i)}) ${esc(t)}</button>`).join('');
 }
 function photoView(q){
-  const a=S.ans[q.id]||{};
   return `<div class="small" style="margin-top:12px">Write your answer on paper, then upload a photo of it.</div>
    <input type="file" id="ph" accept="image/*" capture="environment" style="margin-top:8px;color:#fff">
-   ${a.img?`<img class="prev" src="${a.img}">`:''}
-   ${a.locked?`<div class="model"><b>Model answer (for checking)</b>\n${esc(q.a)}</div>
-     <div class="small" style="margin-top:10px">Give yourself marks (0 to ${q.marks})</div>
-     <input type="text" id="mk" value="${a.self??''}" placeholder="0-${q.marks}">`:''}`+nav(q,!!a.locked);
-}
-function nav(q,locked){
-  const last=S.step===S.flow.length-1;
-  if(q.type==='mcq') return locked?`<button class="btn" id="next">${last?'Finish':'Next'}</button>`:'';
-  if(!locked) return `<button class="btn alt" id="reveal">Submit and see model answer</button>`;
-  return `<button class="btn" id="next">${last?'Finish':'Next'}</button>`;
+   <div id="pv"></div>
+   <button class="btn" id="sub">Submit answer</button>`;
 }
 
 function bind(q){
   const a=S.ans[q.id]=S.ans[q.id]||{};
   if(q.type==='mcq'){
     document.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
-      if(a.locked)return;
-      a.pick=+b.dataset.i;a.locked=true;
-      a.auto=(a.pick===q.a)?1:0;
-      save(q,a);show();
+      document.querySelectorAll('.opt').forEach(x=>x.classList.remove('sel'));
+      b.classList.add('sel'); a.pick=+b.dataset.i;
+      setTimeout(()=>submitCurrent(q,false),250);
     });
   }
-  const nx=$('#next'); if(nx) nx.onclick=()=>{
-    if(q.type!=='mcq'){
-      const mk=$('#mk'); let v=parseFloat(mk&&mk.value);
-      if(isNaN(v))v=0; a.self=Math.max(0,Math.min(q.marks,Math.round(v)));
-      save(q,a);
-    }
-    if(S.step<S.flow.length-1){S.step++;show();window.scrollTo(0,0)} else finish();
-  };
-  const rv=$('#reveal'); if(rv) rv.onclick=()=>{
-    if(q.type==='text'){a.text=$('#ta').value}
-    if(q.type==='photo'&&!a.img){toast('Upload a photo of your answer first');return}
-    a.locked=true;a.self=a.self??0;show();
-  };
+  const sb=$('#sub'); if(sb) sb.onclick=()=>submitCurrent(q,false);
   const ph=$('#ph'); if(ph) ph.onchange=async e=>{
     const f=e.target.files[0]; if(!f)return;
     toast('Processing photo...');
-    a.img=await compress(f);show();
+    a.img=await compress(f);
+    $('#pv').innerHTML=`<img class="prev" src="${a.img}">`;
   };
+}
+
+let busy=false;
+async function submitCurrent(q,timeout){
+  if(busy)return; busy=true; clearInterval(S.tick);
+  const a=S.ans[q.id]=S.ans[q.id]||{};
+  if(q.type==='mcq'){
+    a.auto=(a.pick===q.a)?1:0;
+  } else if(q.type==='text'){
+    const ta=$('#ta'); a.text=ta?ta.value:(a.text||'');
+    a.auto=grade(a.text,q.k,q.marks);
+  } else {
+    a.auto=0;
+  }
+  await save(q,a);
+  busy=false;
+  if(S.step<S.flow.length-1){S.step++;show();window.scrollTo(0,0)} else finish();
 }
 
 function compress(file){
@@ -192,40 +197,45 @@ function compress(file){
   });
 }
 
+function runningScore(){
+  let got=0,max=0;
+  S.flow.forEach(q=>{max+=q.marks;const a=S.ans[q.id];if(a&&a.auto)got+=a.auto});
+  return {got,max};
+}
+
 async function save(q,a){
+  const sc=runningScore();
   const body={attempt_id:S.id,question_id:q.id,section:q.section,
-    answer_text:q.type==='text'?(a.text||''):(q.type==='mcq'?String(q.o[a.pick]||''):''),
+    answer_text:q.type==='text'?(a.text||''):(q.type==='mcq'?String((q.o&&q.o[a.pick])||''):''),
     image_data:q.type==='photo'?(a.img||''):'',
-    auto_marks:q.type==='mcq'?(a.auto||0):0,
-    manual_marks:q.type==='mcq'?null:(a.self??0),max_marks:q.marks};
+    auto_marks:a.auto||0,max_marks:q.marks,
+    running_total:sc.got,exam_max:sc.max};
   try{await fetch(API+'/answer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
   catch(e){toast('Saved on screen only (offline)')}
 }
 
 async function finish(){
-  let got=0,max=0,auto=0,autoMax=0;
-  S.flow.forEach(q=>{
-    const a=S.ans[q.id]||{};max+=q.marks;
-    if(q.type==='mcq'){autoMax+=1;auto+=a.auto||0;got+=a.auto||0}
-    else got+=a.self||0;
-  });
+  clearInterval(S.tick);
+  const sc=runningScore();
+  let auto=sc.got,max=sc.max,drawMax=0;
+  S.flow.forEach(q=>{if(q.type==='photo')drawMax+=q.marks});
   try{await fetch(API+'/finish',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({id:S.id,finished:new Date().toISOString(),auto_score:auto,auto_total:autoMax,total_score:got,max_score:max,manual_score:got-auto})})}catch(e){}
-  const pct=max?Math.round(got/max*100):0;
+    body:JSON.stringify({id:S.id,finished:new Date().toISOString(),total_score:auto,max_score:max})})}catch(e){}
+  const pct=max?Math.round(auto/max*100):0;
   app.innerHTML=`
    <h1>Result</h1><div class="sub">${esc(S.name)}</div>
-   <div class="card"><div class="score">${got} / ${max}</div>
-   <div style="text-align:center" class="small">${pct}%</div>
+   <div class="card"><div class="score">${auto} / ${max}</div>
+   <div style="text-align:center" class="small">${pct}% so far</div>
    <table style="margin-top:12px">
-    <tr><td>MCQ (auto marked)</td><td>${auto} / ${autoMax}</td></tr>
-    <tr><td>Written + drawing (self marked)</td><td>${got-auto} / ${max-autoMax}</td></tr>
-   </table></div>
+    <tr><td>MCQ and written (auto marked)</td><td>${auto} / ${max-drawMax}</td></tr>
+    <tr><td>Drawing (waiting for admin)</td><td>? / ${drawMax}</td></tr>
+   </table>
+   <div class="small" style="margin-top:10px">Your drawing marks will be added after the admin checks your photos.</div></div>
    <button class="btn green" id="sh">Share my mark</button>
-   <button class="btn alt" id="again">Try again</button>
-   <button class="btn alt" id="hist">See saved results</button>`;
-  $('#again').onclick=home;$('#hist').onclick=history;
+   <button class="btn alt" id="again">Back to start</button>`;
+  $('#again').onclick=home;
   $('#sh').onclick=async()=>{
-    const t=`${S.name} scored ${got}/${max} (${pct}%) in Accountancy practice exam.`;
+    const t=`${S.name} scored ${auto}/${max} (${pct}%) in the Accountancy practice exam (drawing marks pending).`;
     if(navigator.share){try{await navigator.share({title:'My exam mark',text:t})}catch(e){}}
     else{try{await navigator.clipboard.writeText(t);toast('Copied to share')}catch(e){toast(t)}}
   };
@@ -238,10 +248,10 @@ async function history(){
   if(r.status===401){localStorage.removeItem('adminkey');toast('Wrong key');home();return}
   localStorage.setItem('adminkey',key);
   const list=await r.json();
-  app.innerHTML=`<h1>Saved results</h1><div class="sub">Tap an attempt to see answers and photos.</div>`+
+  app.innerHTML=`<h1>Saved results</h1><div class="sub">Tap a name to see answers, photos and give marks.</div>`+
    (list.length?list.map(x=>`<div class="card" data-id="${x.id}" style="cursor:pointer">
-     <b>${esc(x.student_name||'')}</b><div class="small">${esc((x.finished_at||x.started_at||'').slice(0,16).replace('T',' '))}</div>
-     <div>${x.total_score??0} / ${x.max_score??0}</div></div>`).join(''):'<div class="card">No results yet.</div>')+
+     <b>${esc(x.student_name||'')}</b><div class="small">${esc((x.started_at||'').slice(0,16).replace('T',' '))} ${x.finished_at?'(finished)':'(not finished)'}</div>
+     <div>${x.live_total??0} / ${x.exam_max||80} &nbsp; <span class="small">${x.answered||0} answered</span></div></div>`).join(''):'<div class="card">No results yet.</div>')+
    `<button class="btn alt" id="bk">Back</button>`;
   $('#bk').onclick=home;
   document.querySelectorAll('[data-id]').forEach(e=>e.onclick=()=>detail(e.dataset.id,key));
@@ -250,15 +260,26 @@ async function history(){
 async function detail(id,key){
   const r=await fetch(API+'/attempt?id='+encodeURIComponent(id),{headers:{'x-admin-key':key}});
   const d=await r.json();
-  const rows=(d.answers||[]).map(a=>`<div class="card"><span class="tag">${esc(a.section)}</span>
+  const rows=(d.answers||[]).map(a=>{
+    const cur=(a.manual_marks!=null)?a.manual_marks:a.auto_marks;
+    return `<div class="card"><span class="tag">${esc(a.section)}</span>
     <div class="small">Question ${esc(a.question_id)}</div>
     ${a.answer_text?`<div style="margin:6px 0;white-space:pre-wrap">${esc(a.answer_text)}</div>`:''}
     ${a.image_data?`<img class="prev" src="${a.image_data}">`:''}
-    <div>Marks: ${(a.manual_marks??a.auto_marks)??0} / ${a.max_marks}</div></div>`).join('');
+    <div style="margin-top:8px">Marks: <input type="number" class="mk" id="m${a.id}" min="0" max="${a.max_marks}" step="0.5" value="${cur??0}"> / ${a.max_marks}
+    <button class="btn alt" style="display:inline-block;width:auto;padding:8px 14px;margin:0 0 0 8px" data-aid="${a.id}" data-max="${a.max_marks}">Save</button></div></div>`;
+  }).join('');
+  const tot=(d.answers||[]).reduce((s,a)=>s+((a.manual_marks!=null)?a.manual_marks:a.auto_marks||0),0);
   app.innerHTML=`<h1>${esc(d.attempt?.student_name||'')}</h1>
-   <div class="sub">${d.attempt?.total_score??0} / ${d.attempt?.max_score??0}</div>${rows||'<div class="card">No answers saved.</div>'}
+   <div class="sub">Total: <b id="tt">${tot}</b> / ${d.attempt?.max_score||80}</div>${rows||'<div class="card">No answers saved.</div>'}
    <button class="btn alt" id="bk">Back</button>`;
   $('#bk').onclick=history;
+  document.querySelectorAll('[data-aid]').forEach(b=>b.onclick=async()=>{
+    const aid=b.dataset.aid, mx=+b.dataset.max;
+    let v=parseFloat($('#m'+aid).value); if(isNaN(v))v=0; v=Math.max(0,Math.min(mx,v));
+    const rr=await fetch(API+'/mark',{method:'POST',headers:{'Content-Type':'application/json','x-admin-key':key},body:JSON.stringify({answer_id:aid,attempt_id:id,marks:v})});
+    if(rr.ok){toast('Saved');detail(id,key)} else toast('Could not save');
+  });
 }
 load();
 </script>
